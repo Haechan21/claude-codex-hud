@@ -1,0 +1,30 @@
+---
+name: codex-model
+description: Show or change the Codex model and reasoning effort used by the Codex plugin (and Codex CLI), shown on the status line. Use when the user types /codex-model or asks which Codex model is selected or to switch it.
+argument-hint: "[model] [effort] [--project] | effort <level> | reset [--project]"
+disable-model-invocation: true
+allowed-tools: Bash(__NODE__ __HOME__/.claude/codex-hud/codex-model.mjs:*)
+---
+
+The script `__NODE__ __HOME__/.claude/codex-hud/codex-model.mjs` reads and writes
+the top-level `model` and `model_reasoning_effort` keys of Codex's config.toml. Without `--project` it
+changes `~/.codex/config.toml`, which the Codex plugin, Codex CLI and the ChatGPT app's Codex all share.
+With `--project` it changes `.codex/config.toml` in the current directory, which wins over the global one there.
+Always pass `--cwd "<current working directory>"`.
+
+Arguments given: `$ARGUMENTS`
+
+Map them to one run:
+- nothing → `show`
+- `<model> [effort] [--project]` → `set <model> [effort] [--project]` (model may be its id like `gpt-6.1-terra` or display name)
+- `effort <level> [--project]` or a bare effort level (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) → `effort <level> [--project]`
+- `reset [--project]` → `reset [--project]`
+
+Then report the result briefly: the model and effort now in effect and which file was changed.
+For `show`, list the available models and their efforts compactly and tell the user how to switch,
+e.g. `/codex-model gpt-6.1-terra high`, `/codex-model high`, `/codex-model gpt-6-sol --project`.
+If the script errors (unknown model, unsupported effort), relay the error and the valid choices.
+If the output marks the project config as IGNORED (folder not trusted in Codex), tell the user that Codex will
+not use it until the folder is trusted, and show the lines the script printed. Do not add the trust entry
+yourself unless the user asks: trusting a folder also lets Codex load that folder's hooks and exec policies.
+Do not edit config.toml any other way.

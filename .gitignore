@@ -1,0 +1,5 @@
+codex-hud/cache.json
+codex-hud/fetch.lock
+*.tmp
+*.bak
+.DS_Store
