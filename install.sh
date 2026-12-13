@@ -4,6 +4,7 @@
 #   ~/.claude/skills/codex-model   <- rendered from the template (/codex-model)
 #   ~/.claude/settings.json        statusLine -> codex-hud/statusline.mjs
 #   claude-hud config.json         keys from ./hud-config.json merged in
+#   Codex (if installed)           footer provider: feature flag, MCP server, [tui] selection
 # Needs Node.js 22.18+ and the claude-hud plugin (see README). Safe to re-run.
 set -euo pipefail
 
@@ -69,5 +70,38 @@ edit(path.join(claudeDir, 'plugins', 'claude-hud', 'config.json'), (c) => {
   for (const [section, values] of Object.entries(wanted)) c[section] = { ...c[section], ...values };
 });
 JS
+
+# 4. Codex footer (experimental "Custom status line"), if Codex CLI is installed.
+CODEX_BIN="$(command -v codex || true)"
+if [ -z "$CODEX_BIN" ]; then
+  echo "Codex CLI not found: skipped the Codex footer."
+else
+  CODEX_CONFIG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  [ -f "$CODEX_CONFIG" ] && cp "$CODEX_CONFIG" "$CODEX_CONFIG.bak.$stamp"
+  "$CODEX_BIN" features enable tui_extensions_statusline >/dev/null
+  "$CODEX_BIN" mcp remove claude-codex-hud >/dev/null 2>&1 || true
+  "$CODEX_BIN" mcp add claude-codex-hud -- "$NODE" "$CLAUDE_DIR/codex-hud/codex-statusline.mjs" >/dev/null
+  # Select the provider: [tui] status_line_provider = { server, tool }.
+  "$NODE" - "$CODEX_CONFIG" <<'JS'
+const fs = require('fs');
+const file = process.argv[2];
+const entry = 'status_line_provider = { server = "claude-codex-hud", tool = "statusline" }';
+let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+const lines = text.split('\n');
+const tui = lines.findIndex((l) => /^\s*\[tui\]\s*$/.test(l));
+if (tui < 0) {
+  text = `${text.replace(/\n*$/, '\n')}\n[tui]\n${entry}\n`;
+} else {
+  let end = lines.findIndex((l, i) => i > tui && /^\s*\[/.test(l));
+  if (end < 0) end = lines.length;
+  const body = lines.slice(tui + 1, end).filter((l) => !/^\s*status_line_provider\s*=/.test(l));
+  text = [...lines.slice(0, tui + 1), entry, ...body, ...lines.slice(end)].join('\n');
+}
+fs.writeFileSync(`${file}.tmp`, text);
+fs.renameSync(`${file}.tmp`, file);
+console.log(`Updated ${file}`);
+JS
+  echo "Codex footer installed. Restart Codex; if it does not show, pick it in /statusline."
+fi
 
 echo "Done. Restart Claude Code (or wait for the next status line refresh)."

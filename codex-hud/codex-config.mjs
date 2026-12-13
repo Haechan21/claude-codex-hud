@@ -13,11 +13,66 @@ export const FETCH_TIMEOUT_MS = 20_000;
 export const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 export const globalConfig = path.join(codexHome, 'config.toml');
 
+export const claudeStateFile = path.join(dir, 'claude-state.json');
+
 // Same symbols as claude-hud's effort badge (src/effort.ts).
 export const EFFORT_SYMBOLS = { low: '○', medium: '◔', high: '◑', xhigh: '◕', max: '●' };
 
+// "Opus 5.5 ◑ high" / "GPT-6.2-Sol ○ low"; ultra and unknown levels as plain text.
+export function badgeText(name, effort) {
+  if (!effort) return name;
+  const sym = EFFORT_SYMBOLS[effort];
+  return `${name} ${sym ? `${sym} ` : ''}${effort}`;
+}
+
+// Time until a unix-seconds timestamp, as claude-hud writes it: 45m, 3h 5m, 6d 22h.
+export function untilText(resetsAt, now = Date.now()) {
+  if (!resetsAt) return '';
+  let mins = Math.max(0, Math.round((resetsAt * 1000 - now) / 60_000));
+  const d = Math.floor(mins / 1440);
+  mins -= d * 1440;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
 export function readCache() {
   try { return JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { return null; }
+}
+
+// ---------------------------------------------------------------------------
+// Claude's side, for the Codex footer: what Claude Code last gave its status line.
+
+// Usage is kept from the previous write when this input carries none (Claude Code
+// can render before its first API response), and dated separately for "(old)".
+export function writeClaudeState(input) {
+  const win = (w) => (typeof w?.used_percentage === 'number'
+    ? { usedPercent: w.used_percentage, resetsAt: w.resets_at ?? null } : null);
+  const model = input.model?.display_name ?? input.model?.id ?? null;
+  if (!model) return;
+  const now = Date.now();
+  const fiveHour = win(input.rate_limits?.five_hour);
+  const sevenDay = win(input.rate_limits?.seven_day);
+  const prev = (fiveHour || sevenDay) ? null : readClaudeState();
+  const state = {
+    updatedAt: now,
+    model,
+    effort: input.effort?.level ?? null,
+    fiveHour: prev ? prev.fiveHour ?? null : fiveHour,
+    sevenDay: prev ? prev.sevenDay ?? null : sevenDay,
+    usageAt: prev ? prev.usageAt ?? prev.updatedAt ?? null : now,
+  };
+  try {
+    const tmp = `${claudeStateFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(state));
+    fs.renameSync(tmp, claudeStateFile);
+  } catch {}
+}
+
+export function readClaudeState() {
+  try { return JSON.parse(fs.readFileSync(claudeStateFile, 'utf8')); } catch { return null; }
 }
 
 // True while a fetch started less than two timeouts ago is still holding the lock.
@@ -161,18 +216,36 @@ function ansi(value, fallback) {
   return ANSI_BY_NAME[value] ?? ANSI_BY_NAME[fallback];
 }
 
-export function hudTheme() {
+// claude-hud's config.json with the defaults it applies for the settings we mirror.
+export function hudSettings() {
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(hudConfigFile, 'utf8')); } catch {}
-  const colors = cfg.colors ?? {};
   const display = cfg.display ?? {};
+  return {
+    colors: cfg.colors ?? {},
+    contextWarningAt: display.contextWarningThreshold ?? 70,
+    contextCriticalAt: display.contextCriticalThreshold ?? 85,
+    usageWarningAt: display.usageWarningThreshold ?? 75,
+    usageCriticalAt: display.usageCriticalThreshold ?? 90,
+    sevenDayThreshold: display.sevenDayThreshold ?? 80, // 0 = always show weekly
+  };
+}
+
+// Which band a usage percentage falls in: 'normal' | 'warning' | 'critical'.
+export function usageBand(pct, s = hudSettings()) {
+  return pct >= s.usageCriticalAt ? 'critical' : pct >= s.usageWarningAt ? 'warning' : 'normal';
+}
+
+export function hudTheme() {
+  const s = hudSettings();
+  const { colors } = s;
   const paint = (value, fallback) => (text) => `${ansi(value, fallback)}${text}${RESET}`;
 
-  const warningAt = display.usageWarningThreshold ?? 75;
-  const criticalAt = display.usageCriticalThreshold ?? 90;
-  const quotaColor = (pct) => (pct >= criticalAt
-    ? ansi(colors.critical, 'red')
-    : pct >= warningAt ? ansi(colors.usageWarning, 'brightMagenta') : ansi(colors.usage, 'brightBlue'));
+  const quotaColor = (pct) => ({
+    critical: ansi(colors.critical, 'red'),
+    warning: ansi(colors.usageWarning, 'brightMagenta'),
+    normal: ansi(colors.usage, 'brightBlue'),
+  })[usageBand(pct, s)];
 
   // claude-hud renders at COLUMNS - 4 and narrows bars below 100 / 60 columns.
   const cols = Number.parseInt(process.env.COLUMNS ?? '', 10);
@@ -180,8 +253,7 @@ export function hudTheme() {
   const barWidth = width === null || width >= 100 ? 10 : width >= 60 ? 6 : 4;
 
   return {
-    // Weekly usage is shown only at or above this (0 = always), like claude-hud.
-    sevenDayThreshold: display.sevenDayThreshold ?? 80,
+    sevenDayThreshold: s.sevenDayThreshold,
     model: paint(colors.model, 'cyan'),
     label: paint(colors.label, 'dim'),
     dim: paint(undefined, 'dim'),

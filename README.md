@@ -1,7 +1,10 @@
 # claude-codex-hud
 
-Personal Claude Code setup: adds a Codex block under [claude-hud](https://github.com/jarrodwatts/claude-hud),
-in the same layout and colours, plus a `/codex-model` command to switch Codex's model and effort.
+Personal Claude Code + Codex setup: the same HUD in both tools. In Claude Code, a Codex block under
+[claude-hud](https://github.com/jarrodwatts/claude-hud) in the same layout and colours; in Codex CLI,
+the mirror image as its footer. Plus a `/codex-model` command to switch Codex's model and effort.
+
+## Claude Code
 
 ```
 [Opus 5.5 ◔ medium] │ Project
@@ -21,17 +24,42 @@ Usage and the model list come from the local `codex app-server` (`account/rateLi
 so the status line never waits on Codex. A failed refresh keeps the last numbers, marked `(old)`.
 Colours, thresholds and bar width follow claude-hud's `config.json`.
 
+## Codex CLI
+
+The same HUD, mirrored, as Codex's footer:
+
+```
+[GPT-6.2-Sol ◔ medium] │ Project
+Context ███░░░░░░░ 26% │ Usage █░░░░░░░░░ 8% (resets in 3h 49m)
+[Opus 5.5 ◔ medium]
+Usage ██░░░░░░░░ 17% (resets in 4h 18m)
+```
+
+- **Lines 1–2**: Codex's own model, effort, context and usage, from the snapshot Codex sends.
+- **Lines 3–4**: Claude's model, effort and usage as Claude Code last gave its status line
+  (`codex-hud/claude-state.json`, written by `statusline.mjs`); marked `(old)` after 30 minutes
+  without a Claude Code session.
+- Same weekly rule, thresholds and colours (mapped to Codex's colour names).
+
+It uses Codex's **experimental** "Custom status line" (`tui_extensions_statusline`): an MCP server
+(`codex-hud/codex-statusline.mjs`) that Codex reads about once a second. `install.sh` enables the
+feature, registers the server as `claude-codex-hud`, and selects it with
+`[tui] status_line_provider = { server = "claude-codex-hud", tool = "statusline" }`.
+If the footer does not show after restarting Codex, open `/statusline` → *Choose a status line provider*.
+Being experimental, this may need changes after Codex updates.
+
 ## Files
 
 | Path | What |
 |---|---|
-| `codex-hud/statusline.mjs` | Status line command: runs claude-hud, appends the two Codex lines |
+| `codex-hud/statusline.mjs` | Claude Code status line: runs claude-hud, appends the two Codex lines, saves Claude's state for Codex |
 | `codex-hud/fetch-usage.mjs` | Background fetch of usage and models from `codex app-server` |
 | `codex-hud/codex-config.mjs` | Shared: config.toml read/write, model resolution, claude-hud theme |
 | `codex-hud/codex-model.mjs` | Backend of `/codex-model` |
+| `codex-hud/codex-statusline.mjs` | Codex CLI footer provider (MCP server) |
 | `skills/codex-model/SKILL.md.template` | The `/codex-model` skill (paths filled in by `install.sh`) |
 | `hud-config.json` | claude-hud settings merged into its `config.json` |
-| `install.sh` | Wires everything into `~/.claude` |
+| `install.sh` | Wires everything into `~/.claude` and Codex |
 
 ## Install (new machine)
 

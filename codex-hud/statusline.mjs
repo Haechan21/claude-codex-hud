@@ -8,7 +8,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EFFORT_SYMBOLS, dir, fetchInProgress, hudTheme, readCache, resolve } from './codex-config.mjs';
+import {
+  badgeText, dir, fetchInProgress, hudTheme, readCache, resolve, untilText, writeClaudeState,
+} from './codex-config.mjs';
 
 const hudEntry = path.join(
   process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
@@ -39,27 +41,16 @@ let cwd;
 try {
   const input = JSON.parse(stdin.toString('utf8'));
   cwd = input.workspace?.current_dir ?? input.cwd;
+  // Leave Claude's model/effort/usage for the Codex footer (codex-statusline.mjs).
+  writeClaudeState(input);
 } catch {}
 
 const t = hudTheme();
 
-const until = (resetsAt) => {
-  if (!resetsAt) return '';
-  let mins = Math.max(0, Math.round((resetsAt * 1000 - now) / 60_000));
-  const d = Math.floor(mins / 1440);
-  mins -= d * 1440;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-};
-
 // Line 1: model badge, e.g. [GPT-6.2-Sol ○ low].
 const sel = resolve(cwd, cache);
-const effort = sel.effort ? ` ${EFFORT_SYMBOLS[sel.effort] ? `${EFFORT_SYMBOLS[sel.effort]} ` : ''}${sel.effort}` : '';
 const fromProject = sel.modelSource === 'project' || sel.effortSource === 'project';
-const modelLine = `${t.model(`[${sel.displayName ?? 'Codex'}${effort}]`)}${fromProject ? t.dim(' (project)') : ''}`;
+const modelLine = `${t.model(`[${badgeText(sel.displayName ?? 'Codex', sel.effort)}]`)}${fromProject ? t.dim(' (project)') : ''}`;
 
 // Line 2: usage, as claude-hud draws it. The weekly window joins only at or above
 // sevenDayThreshold, and then the 5-hour bar is named "5h":
@@ -67,7 +58,7 @@ const modelLine = `${t.model(`[${sel.displayName ?? 'Codex'}${effort}]`)}${fromP
 // After a failed refresh the last good numbers stay, marked old.
 const usedPct = (w) => (typeof w?.usedPercent === 'number' ? Math.round(w.usedPercent) : null);
 const windowText = (pct, resetsAt) => {
-  const reset = until(resetsAt);
+  const reset = untilText(resetsAt, now);
   return `${t.quotaBar(pct)} ${t.quotaPercent(pct)}${reset ? ` (resets in ${reset})` : ''}`;
 };
 

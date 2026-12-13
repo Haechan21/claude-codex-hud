@@ -1,4 +1,5 @@
 codex-hud/cache.json
+codex-hud/claude-state.json
 codex-hud/fetch.lock
 *.tmp
 *.bak
