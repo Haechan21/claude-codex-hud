@@ -4,6 +4,9 @@ Personal Claude Code + Codex setup: the same HUD in both tools. In Claude Code, 
 [claude-hud](https://github.com/jarrodwatts/claude-hud) in the same layout and colours; in Codex CLI,
 the mirror image as its footer. Plus a `/codex-model` command to switch Codex's model and effort.
 
+> Personal project, not affiliated with or endorsed by Anthropic, OpenAI, or claude-hud.
+> Claude and Codex are trademarks of their respective owners.
+
 ## Claude Code
 
 ```
@@ -92,3 +95,7 @@ It backs up anything it changes. Note: accepting `/hud`'s offer to reinstall the
 ```
 
 The global config is shared with Codex CLI and the ChatGPT app's Codex.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Attribution for claude-hud (MIT) and Codex (Apache-2.0) in [NOTICE](NOTICE).
